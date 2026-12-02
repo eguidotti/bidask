@@ -130,9 +130,16 @@ def test_all_methods_in_one_call_match_r(sign, na_rm):
 
 
 @pytest.mark.parametrize("width", [None, 21, "expanding"])
+@pytest.mark.parametrize("sign", [False, True])
 @pytest.mark.parametrize("na_rm", [False, True])
-def test_panel_matches_r_per_group(width, na_rm):
-    """A long-format panel gives, per group, exactly R's single-series output."""
+def test_panel_matches_r_per_group(width, sign, na_rm):
+    """A long-format panel gives, per group, exactly R's single-series output.
+
+    Exercises `sign` here too (not just `na_rm`): R's fixtures already cover
+    sign=True for every dataset/width, but earlier versions of this test only
+    checked the panel path against `sign=False` cases, leaving `by=` + `sign=True`
+    unverified against R.
+    """
     names = ["synth", "synth_miss", "msft_minute", "msft_daily", "halted"]
     frames = []
     for name in names:
@@ -145,14 +152,14 @@ def test_panel_matches_r_per_group(width, na_rm):
 
     methods = [m for m in METHODS if not (width == "expanding" and m == "ROLL")]
     w = (panel.groupby("id").cumcount() + 1).to_numpy() if width == "expanding" else width
-    out = spread(panel, width=w, method=methods, by="id", na_rm=na_rm)
+    out = spread(panel, width=w, method=methods, by="id", sign=sign, na_rm=na_rm)
     assert list(out.columns) == ["id"] + methods
 
     wname = {None: "full", 21: "w21", "expanding": "expanding"}[width]
     checked = 0
     for name in names:
         match = CASES[(CASES.dataset == name) & (CASES.width_name == wname)
-                      & (CASES.sign == False) & (CASES.na_rm == na_rm)]  # noqa: E712
+                      & (CASES.sign == sign) & (CASES.na_rm == na_rm)]
         if match.empty:
             # trimmed series carry only rolling/expanding widths; skip the rest
             continue

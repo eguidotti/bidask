@@ -30,7 +30,7 @@ def edge_rolling(df: pd.DataFrame, window: int, sign: bool = False, **kwargs) ->
         A pandas Series of rolling spread estimates. A value of 0.01 corresponds to a spread of 1%.
     """    
     # compute log-prices
-    df = df.rename(columns=str.lower, inplace=False)
+    df = df.rename(columns=str.lower)
     o = np.log(df['open'])
     h = np.log(df['high'])
     l = np.log(df['low'])
