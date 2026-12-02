@@ -64,7 +64,7 @@ edge_expanding(df, min_periods=1, sign=False)
 
 ### Function: `spread`
 
-Port of the R function [`bidask::spread`](https://github.com/eguidotti/bidask/tree/main/r). It computes one or more estimators over the full sample, rolling or expanding windows, or custom endpoints. Results match the R package to 1e-10, including missing values and errors.
+Port of the R function [`bidask::spread`](https://github.com/eguidotti/bidask/tree/main/r). It computes one or more estimators over the full sample, rolling or expanding windows, custom endpoints, or a long-format panel.
 
 ```python
 spread(x, width=None, method="EDGE", sign=False, na_rm=False, by=None)
@@ -77,32 +77,21 @@ spread(x, width=None, method="EDGE", sign=False, na_rm=False, by=None)
 | `method` | One or more of `EDGE`, `OHL`, `OHLC`, `CHL`, `CHLO`, `AR`, `AR2`, `CS`, `CS2`, `ROLL`, or `.`-joined combinations of `OHL`/`OHLC`/`CHL`/`CHLO` (e.g. `OHLC.CHLO`). Case-insensitive. |
 | `sign`   | Whether to return signed estimates. |
 | `na_rm`  | Whether to ignore missing values within each window (R's `na.rm`). |
-| `by`     | Python only. Column(s) identifying each series in a long-format panel. Each group is estimated as if `spread` were called on it alone, in one vectorized pass. |
+| `by`     | Python only. Column(s) identifying each series in a long-format panel, e.g. a `ticker` column stacking several series' rows together (see Examples below). Each group is estimated as if `spread` were called on it alone, in one vectorized pass. |
 
 The output is a data frame with one column per method, keeping the rows R keeps. With `width=None` that is the last row. With an int `width`, rows `width` onward. With per-row widths, every row. With endpoints, the endpoint rows. A value of 0.01 corresponds to a spread of 1%.
 
-| Estimator | Reference | R | Python | Python vs. R |
-| --- | --- | :-: | :-: | --- |
-| `EDGE` | Ardia, Guidotti & Kroencke (JFE, 2024) | ✓ | ✓ | agrees to 1e-10 |
-| `OHL`, `OHLC`, `CHL`, `CHLO` | Ardia, Guidotti & Kroencke (JFE, 2024) | ✓ | ✓ | agrees to 1e-10 |
-| `AR`, `AR2` | Abdi & Ranaldo (RFS, 2017) | ✓ | ✓ | agrees to 1e-10 |
-| `CS`, `CS2` | Corwin & Schultz (JF, 2012) | ✓ | ✓ | agrees to 1e-10 |
-| `ROLL` | Roll (JF, 1984) | ✓ | ✓ | agrees to 1e-10 |
+Each `method` implements:
 
-Parity is checked on 312 R-generated cases: 12 methods × width (full sample, 1, 2, 3, 21, expanding, endpoints) × `sign` × `na_rm`, on synthetic data, real MSFT minute and daily bars, and edge-case inputs. See `tests/fixtures/`.
+| Estimator | Reference |
+| --- | --- |
+| `EDGE` | Ardia, Guidotti & Kroencke (JFE, 2024) |
+| `OHL`, `OHLC`, `CHL`, `CHLO` | Ardia, Guidotti & Kroencke (JFE, 2024) |
+| `AR`, `AR2` | Abdi & Ranaldo (RFS, 2017) |
+| `CS`, `CS2` | Corwin & Schultz (JF, 2012) |
+| `ROLL` | Roll (JF, 1984) |
 
-**Sign convention.** Most estimators first estimate a squared spread, which can be negative in finite samples. By default they return `sqrt(|s2|)`. With `sign=True` they return `sign(s2) * sqrt(|s2|)`, so negative estimates are kept, not set to zero. `AR2` and `CS2` set negative per-period estimates to zero before averaging, so they are never negative and `sign` has no effect on them.
-
-**Missing, halted and zero-volume periods.** A missing price makes every window that contains it NaN unless `na_rm=True`. Keep halted days as NaN rather than forward-filling them. EDGE and OHL/OHLC/CHL/CHLO skip non-informative bars, where high equals low equals the previous close (typical of zero-volume periods). They return NaN when a window has fewer than two informative bars. AR, CS and ROLL have no such filter, so flat bars pull them toward zero. Prices of 0 or below produce `-inf`/NaN log prices, as in R, with no error.
-
-```py
-from bidask import spread
-spread(df, method=["EDGE", "AR", "CS", "ROLL"])        # full sample
-spread(df, width=21, method="OHLC.CHLO", sign=True)     # rolling
-spread(df, width=range(1, len(df) + 1))                 # expanding
-spread(df, width=[3, 35, 100])                          # custom endpoints
-spread(panel, width=21, method="AR", by="ticker")       # long-format panel
-```
+**Sign convention.** Most estimators first estimate a squared spread `s2`, which can be negative in finite samples. By default they return `sqrt(|s2|)`. With `sign=True` they return `sign(s2) * sqrt(|s2|)`, so negative estimates are kept, not set to zero. `AR2` and `CS2` set negative per-period estimates to zero before averaging, so they are never negative and `sign` has no effect on them.
 
 ## Examples
 
@@ -134,50 +123,26 @@ from bidask import edge_expanding
 edge_expanding(df=df, min_periods=21)
 ```
 
-## Notes
-
-The rolling estimates:
+Compute one or more estimators over the full sample, rolling or expanding windows, or custom endpoints.
 
 ```py
-rolling_estimates = edge_rolling(df=df, window=window, step=step, sign=sign)
+from bidask import spread
+spread(df, method=["EDGE", "AR", "CS", "ROLL"])         # full sample
+spread(df, width=21, method="OHLC.CHLO", sign=True)     # rolling
+spread(df, width=range(1, len(df) + 1))                 # expanding
+spread(df, width=[3, 35, 100])                          # custom endpoints
 ```
 
-are equivalent to, but much faster than:
+Compute one or more estimators on a long-format panel.
 
 ```py
-expected_estimates = []
-for t in range(0, len(df), step):
-    t1 = t + 1
-    t0 = t1 - window
-    expected_estimates.append(edge(
-        df.Open.values[t0:t1],
-        df.High.values[t0:t1],
-        df.Low.values[t0:t1],
-        df.Close.values[t0:t1],
-        sign=sign
-    ) if t0 >= 0 else np.nan)
+panel = pd.concat([df.assign(ticker="A"), df.assign(ticker="B")], ignore_index=True)
+spread(panel, method=["EDGE", "AR", "CS", "ROLL"], by="ticker")
 ```
 
-The expanding estimates:
+## FAQ
 
-```py
-expanding_estimates = edge_expanding(df=df, min_periods=min_periods, sign=sign)
-```
-
-are equivalent to, but much faster than:
-
-```py
-expected_estimates = []
-for t in range(0, len(df)):
-    t1 = t + 1
-    expected_estimates.append(edge(
-        df.Open.values[0:t1],
-        df.High.values[0:t1],
-        df.Low.values[0:t1],
-        df.Close.values[0:t1],
-        sign=sign
-    ) if t1 >= min_periods else np.nan)
-```
+See the [FAQ](https://github.com/eguidotti/bidask/tree/main#faq) in the main repository.
 
 ## Cite as
 
