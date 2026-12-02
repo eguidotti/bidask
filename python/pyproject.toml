@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "bidask"
-version = "2.1.0"
+version = "2.1.5"
 license = "MIT"
 description = "Efficient Estimation of Bid-Ask Spreads from Open, High, Low, and Close Prices"
 authors = ["Emanuele Guidotti <emanuele.guidotti@usi.ch>"]
